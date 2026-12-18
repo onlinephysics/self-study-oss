@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="bn" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Self Study OSS — এজেন্ট ও রুটিন</title>
+    <meta
+      name="description"
+      content="Self Study OSS — শিক্ষার্থীদের জন্য শান্ত, এজেন্টিক রুটিন সঙ্গী। এখনো ডেভেলপমেন্টে আছে।"
+    />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#FBFBF9" />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem("self-study-theme");
+          if (saved === "dark" || saved === "light") {
+            document.documentElement.dataset.theme = saved;
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

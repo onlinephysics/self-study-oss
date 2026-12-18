@@ -87,7 +87,34 @@ The `/advises` community hub is staged for a later release and is not part of th
 
 ## Project status
 
-This repository is freshly created and app scaffolding has not started yet. Public planning notes live in the website repo and workspace documentation; once the first build exists, setup and development instructions will be added here. The website itself is live at [oss.selfstudy.xyz](https://oss.selfstudy.xyz), where you can explore the interactive previews.
+Early Phase 1 development is underway in the open. The first **web prototype** of the routine-first core exists in this repository:
+
+- **Agent mode** — one persistent Bangla-first chat thread (no chat list): create and negotiate your routine, show today's plan, and edit the routine through conversation with rich inline cards.
+- **Routine Creator** — deterministic topic-based routine engine with daily learning + revision runway, protected dates and weekly rest days, balanced / intensive / catch-up modes, no clock cages.
+- **Local-first storage** — browser OPFS + SQLite (`@sqlite.org/sqlite-wasm` `opfs-sahpool`) with a portable `SelfStudyVault/notes/routine-plan.md` snapshot; your Google AI Studio key stays only in your browser.
+- **Routine tab, Library and Settings** — see the full timeline, manage topics, connect your free Google AI Studio key, switch theme, or wipe local data.
+
+Next phases add the interactive Today loop, full life-disruption recalculation (fever, class tests, missed days), anti-doomscroll recovery flows, textbook ingestion, memory, and native Tauri v2 desktop/Android shells.
+
+The website is live at [oss.selfstudy.xyz](https://oss.selfstudy.xyz), where you can explore the interactive previews.
+
+## Running locally (early Phase 1 web build)
+
+Requires Node ≥22.12 and pnpm.
+
+```sh
+pnpm install
+pnpm dev        # local dev server (http://127.0.0.1:5173)
+pnpm test       # unit tests (Vitest)
+pnpm build      # type-check + production build -> dist/
+pnpm preview    # preview the production build
+```
+
+- Open in a modern **Chrome or Edge** on `localhost` or HTTPS (required for OPFS + SQLite Wasm). Open the app in **one tab per browser** at a time — `opfs-sahpool` allows a single connection per origin; a second tab shows a calm single-tab message.
+- Append `?mock=1` to the URL for a network-free demo/Q&A mode that uses a local deterministic responder instead of Google AI Studio.
+- For the real agent, grab a free Google AI Studio API key and paste it in the first-run card or Settings. The key is stored only in browser `localStorage` — never in the vault files.
+
+> The Windows Tauri shell and Android build are pending local Rust/MSVC/Android toolchain setup; desktop and mobile builds are not available yet. The web prototype is under active development and may change between phases.
 
 ## Links
 

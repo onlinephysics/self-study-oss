@@ -1,0 +1,17 @@
+{
+  "name": "Self Study OSS",
+  "short_name": "Self Study",
+  "description": "শিক্ষার্থীদের জন্য শান্ত, এজেন্টিক রুটিন সঙ্গী",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FBFBF9",
+  "theme_color": "#FBFBF9",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
