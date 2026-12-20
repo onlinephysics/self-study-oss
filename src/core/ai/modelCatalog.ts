@@ -44,19 +44,9 @@ export const CURATED_CHAT_MODELS: CuratedModelEntry[] = [
     vision: "yes",
   },
   {
-    id: "gemini-4-hydrogen",
-    displayName: "Gemini 4 Hydrogen",
-    note: "গভীর কাজের জন্য — quota কম, মাঝে মাঝে ব্যবহার করো",
-    rpdLabel: "20 RPD",
-    rpmLabel: "5 RPM",
-    tpmLabel: "250K TPM",
-    role: "deep",
-    vision: "yes",
-  },
-  {
     id: "gemini-helium",
     displayName: "Gemini Helium",
-    note: "নতুন টেক্সট মডেল — গভীর কাজে পরীক্ষা করে দেখতে পারো",
+    note: "ডিফল্ট গভীর মডেল — ২০ RPD; শেষ হলে Hydrogen-এ চলে যাবে",
     rpdLabel: "20 RPD",
     rpmLabel: "5 RPM",
     tpmLabel: "250K TPM",
@@ -64,9 +54,19 @@ export const CURATED_CHAT_MODELS: CuratedModelEntry[] = [
     vision: "unknown",
   },
   {
+    id: "gemini-4-hydrogen",
+    displayName: "Gemini 4 Hydrogen",
+    note: "Helium-এর ব্যাকআপ — ২০ RPD",
+    rpdLabel: "20 RPD",
+    rpmLabel: "5 RPM",
+    tpmLabel: "250K TPM",
+    role: "deep",
+    vision: "yes",
+  },
+  {
     id: "gemini-3.8-flash",
     displayName: "Gemini 3.8 Flash",
-    note: "3.5 Lite-এর চেয়ে ভালো কোয়ালিটি হতে পারে — quota শেষ হলে থামবে",
+    note: "Hydrogen-এর পরের ব্যাকআপ — ২০ RPD",
     rpdLabel: "20 RPD",
     rpmLabel: "5 RPM",
     tpmLabel: "250K TPM",
@@ -96,7 +96,7 @@ export const CURATED_CHAT_MODELS: CuratedModelEntry[] = [
   {
     id: "gemini-2.5-flash-lite",
     displayName: "Gemini 2.5 Flash Lite",
-    note: "হালকা পুরোনো লাইট মডেল",
+    note: "পুরোনো ২.x ফ্ল্যাশ ব্যাকআপ — ২০ RPD (Gemini 2 Flash ফ্রি টিয়ারে ০ RPD)",
     rpdLabel: "20 RPD",
     rpmLabel: "10 RPM",
     tpmLabel: "250K TPM",
@@ -124,6 +124,21 @@ export const CURATED_CHAT_MODELS: CuratedModelEntry[] = [
     vision: "yes",
   },
 ];
+
+/**
+ * Deep-model auto-fallback order locked by owner (2026-12-20):
+ * Helium → Hydrogen → 3.8 Flash → 2.5 Flash Lite ("2 Flash" free equivalent) → Gemma last.
+ * (Gemini 2 Flash itself shows 0 free RPD in the owner's screenshot, so 2.5 Flash Lite
+ * is the working 20-RPD 2.x fallback for users who don't know the API details.)
+ */
+export const DEEP_FALLBACK_ORDER = [
+  "gemini-helium",
+  "gemini-4-hydrogen",
+  "gemini-3.8-flash",
+  "gemini-2.5-flash-lite",
+  "gemma-4-26b-a4b-it",
+  "gemma-4-31b-it",
+] as const;
 
 /** Chat models that showed 0 RPD on the free tier in the 2026-12-20 screenshot. */
 export const ZERO_FREE_CHAT_MODEL_IDS = [
@@ -308,18 +323,106 @@ export function pickDailyModel(models: MinimalModelInfo[]): string | null {
 
 export function pickDeepModel(models: MinimalModelInfo[]): string | null {
   const ranked = rankChatModels(models);
-  const preferred = firstPresent(ranked, [
-    "gemini-4-hydrogen",
-    "gemini-helium",
-    "gemini-3.8-flash",
-    "gemini-3.6-flash",
-    "gemini-3-flash",
-    "gemini-2.5-flash-lite",
-    "gemma-4-31b-it",
-    "gemma-4-26b-a4b-it",
-  ]);
-  if (preferred) return preferred;
+  const present = new Set(ranked.filter((m) => !m.zeroFree).map((m) => m.id));
+  for (const id of DEEP_FALLBACK_ORDER) {
+    if (present.has(id)) return id;
+  }
   return pickDailyModel(models);
+}
+
+export interface ModelChainEntry {
+  id: string;
+  displayName: string;
+}
+
+export interface BuildModelChainInput {
+  dailyId: string | null;
+  deepId: string | null;
+  availableChatModels: Array<{ id: string; displayName: string }>;
+  cooldowns: Record<string, string> | undefined;
+  nowMs?: number;
+}
+
+/**
+ * Ordered model call chain with persisted cooldown blacklisting.
+ * - Daily selected model first, then deep selection + locked deep fallback order.
+ * - Cooled-down (daily quota exhausted) models are skipped until their reset instant.
+ * - Zero-free models are never used as automatic fallbacks.
+ */
+export function buildModelFallbackChain(input: BuildModelChainInput): ModelChainEntry[] {
+  const nowMs = input.nowMs ?? Date.now();
+  const available = input.availableChatModels ?? [];
+  const availableIds = new Set(available.map((m) => normalizeModelId(m.id)));
+  const hasAvailableList = availableIds.size > 0;
+  const availableById = new Map(available.map((m) => [normalizeModelId(m.id), m]));
+
+  const isCooled = (id: string): boolean => {
+    const until = input.cooldowns?.[id];
+    if (!until) return false;
+    const time = Date.parse(until);
+    return Number.isFinite(time) && time > nowMs;
+  };
+  const isOutdated = (id: string): boolean => isOutdatedLegacyModel(id);
+
+  const entries: ModelChainEntry[] = [];
+  const seen = new Set<string>();
+  const push = (rawId: string | null | undefined, requiresAvailable: boolean, skipZeroFree: boolean) => {
+    if (!rawId) return;
+    const id = normalizeModelId(rawId);
+    if (!id || seen.has(id) || isCooled(id) || isOutdated(id)) return;
+    if (skipZeroFree && isZeroFreeTierModel(id)) return;
+    if (requiresAvailable && hasAvailableList && !availableIds.has(id)) return;
+    seen.add(id);
+    entries.push({
+      id,
+      displayName: availableById.get(id)?.displayName || findCuratedModel(id)?.displayName || id,
+    });
+  };
+
+  // 1) Selected daily model (explicit user choice, but still skipped if exhausted/outdated).
+  push(input.dailyId, true, false);
+
+  // 2) Selected deep model, then the locked deep fallback chain.
+  push(input.deepId, true, false);
+  for (const id of DEEP_FALLBACK_ORDER) {
+    push(id, true, true);
+  }
+
+  // 3) Safety net when the key has no cached list yet: only explicit selections.
+  if (!hasAvailableList && entries.length === 0) {
+    push(input.dailyId, false, false);
+    push(input.deepId, false, false);
+  }
+
+  return entries;
+}
+
+export interface ActiveCooldown {
+  id: string;
+  displayName: string;
+  until: string;
+}
+
+export function getActiveCooldowns(
+  cooldowns: Record<string, string> | undefined,
+  availableChatModels: Array<{ id: string; displayName: string }> | undefined,
+  nowMs: number = Date.now(),
+): ActiveCooldown[] {
+  if (!cooldowns) return [];
+  const byId = new Map((availableChatModels ?? []).map((m) => [normalizeModelId(m.id), m.displayName]));
+  return Object.entries(cooldowns)
+    .map(([rawId, until]) => {
+      const id = normalizeModelId(rawId);
+      const time = Date.parse(until);
+      if (!Number.isFinite(time) || time <= nowMs) return null;
+      return {
+        id,
+        displayName: byId.get(id) || findCuratedModel(id)?.displayName || id,
+        until,
+      };
+    })
+    .filter((entry): entry is ActiveCooldown => entry !== null)
+    .sort((a, b) => a.until.localeCompare(b.until));
 }
 
 export function modelOptionLabel(model: RankedChatModel): string {

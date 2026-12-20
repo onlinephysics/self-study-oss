@@ -13,7 +13,7 @@
   - Quick action chips: `টপিক লিস্ট`, sample syllabus (`নমুনা দিয়ে শুরু করো` when empty), `পরীক্ষার তারিখ`, `রুটিন দেখো`.
   - Composer: Enter to send, Shift+Enter newline, disabled while agent is thinking or key is missing; auto-scroll; calm typing indicator; no guilt copy.
 - **BYOK Google AI Studio connection:**
-  - Inline first-run key card in Agent chat and full manager in Settings; key verified via `GET /v1beta/models` with `x-goog-api-key`; Flash/Pro alias resolution (`gemini-flash-latest` / `gemini-pro-latest` preferred, excluding image/tts/live/embedding); stored only in browser `localStorage` (`self-study-ai-v1`), never written to vault/SQLite.
+  - Inline first-run key card in Agent chat and full manager in Settings; key verified via `GET /v1beta/models` with `x-goog-api-key`; free-tier-aware Daily/Deep model picker (Daily default `gemini-3.5-flash-lite`, Deep default `gemini-helium`; deep fallback Helium → Hydrogen → 3.8 Flash → 2.5 Flash Lite → Gemma; zero-RPD models last; `modelCooldowns` persisted until Pacific-midnight reset); key/config stored only in browser `localStorage` (`self-study-ai-v2`), never written to vault/SQLite. See `docs/decisions/model-selection-free-tier.md`.
   - Gemini calls via raw REST `generateContent` with `responseMimeType: application/json`; Bangla system/user prompts; 2-step flow (interpret → deterministic engine → explain with real plan numbers); friendly Bangla error messages for auth/network/rate-limit/blocked responses.
 - **Routine Creator:**
   - Natural Bangla chat (Gemini) extracts profile patch/exam date/weekly off days/topics add-remove/mode, with deterministic fallbacks (Bangla/English date parser, weekday-off parser, mode parser).
@@ -22,7 +22,7 @@
   - Negotiation: weekly off (`শুক্রবারে বিশ্রাম দরকার`), exam date change, mode switch (`ইনটেনসিভ মোডে করো` or card buttons), time-of-day preference (stored in `constraintsText`; routine stays topic-based with no clock cage), topic add/remove extraction, doomscroll emotional message → empathetic non-judgmental reply.
 - **Routine tab:** Plan overview card + grouped weekly timeline (7-day chunks): learning days with topics/subject/chapter/difficulty dots, revision runway days with all review items, off days, anchor days, buffer days; today's day highlighted; mode switch; "এজেন্টকে বলো" action.
 - **Library tab:** topics grouped by subject, difficulty badges, counts, edit-modal trigger, sample loader in empty state.
-- **Settings tab:** AI key manager + Flash/Pro alias selector, light/dark theme toggle, local storage info (SQLite 3.55.0, OPFS), two-step destructive "সব লোকাল ডেটা মুছুন" (clears DB, vault, chat, API key; resets to welcome).
+- **Settings tab:** AI key manager + Daily/Deep model selects (with quota/cooldown status, refresh, live/transcribe chips), light/dark theme toggle, local storage info (SQLite 3.55.0, OPFS), two-step destructive "সব লোকাল ডেটা মুছুন" (clears DB, vault, chat, API key; resets to welcome).
 - **Today tab:** calm placeholder + read-only "আজকের ঝলক" preview; interactive Today loop is Phase 2.
 - **Storage:**
   - Web worker (`src/core/storage/sqliteWorker.ts`) loads `/sqlite-wasm/index.mjs` from `public/sqlite-wasm/`, installs `opfs-sahpool` VFS (`name: "selfstudy-vfs"`, `directory: "/.selfstudy-sahpool"`, `initialCapacity: 8`), opens `/study.db`, creates 8-table schema, handles load/save/clear RPC.

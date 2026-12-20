@@ -27,6 +27,7 @@ import {
   applyTheme,
   clearAiSettings,
   DEFAULT_AI_SETTINGS,
+  getActiveModelCooldowns,
   getModelFallbackChain,
   getResolvedModel,
   loadAiSettings,
@@ -34,6 +35,7 @@ import {
   saveAiSettings,
   type Theme,
 } from "./core/settings/localSettings";
+import { formatQuotaResetBn, getNextQuotaResetISO } from "./lib/quota";
 import { WebStorage } from "./core/storage/webStorage";
 import type { AiSettings, AppSnapshot, ChatMessage, PaceMode, Topic } from "./core/types";
 import { formatWeekdayDate, toBanglaDigits, todayISO } from "./lib/date";
@@ -103,12 +105,29 @@ export default function App() {
 
   const engineReady = mockMode || Boolean(aiSettings.apiKey && getResolvedModel(aiSettings));
 
+  function handleModelQuotaExhausted(modelId: string) {
+    const until = getNextQuotaResetISO();
+    setAiSettings((previous) => {
+      const next: AiSettings = {
+        ...previous,
+        modelCooldowns: {
+          ...(previous.modelCooldowns ?? {}),
+          [modelId]: until,
+        },
+      };
+      saveAiSettings(next);
+      return next;
+    });
+  }
+
   function getEngine(): AgentEngine | null {
     if (mockMode) return new MockAgentEngine();
     if (!aiSettings.apiKey) return null;
-    const chain = getModelFallbackChain(aiSettings);
+    const chain = getModelFallbackChain(aiSettings).map((entry) => entry.id);
     if (chain.length === 0) return null;
-    return new GeminiAgentEngine(aiSettings.apiKey, chain);
+    return new GeminiAgentEngine(aiSettings.apiKey, chain, {
+      onQuotaExhausted: handleModelQuotaExhausted,
+    });
   }
 
   const commitSnapshot = useCallback(
@@ -351,6 +370,27 @@ export default function App() {
     );
   }
 
+  const activeCooldowns = getActiveModelCooldowns(aiSettings);
+  const currentChain = getModelFallbackChain(aiSettings);
+  const effectiveChatModel = currentChain[0] ?? null;
+  const quotaNotice =
+    !mockMode && aiSettings.apiKey && activeCooldowns.length > 0
+      ? effectiveChatModel
+        ? `${activeCooldowns.map((c) => c.displayName).join(", ")}-এর দৈনিক quota শেষ — ${formatQuotaResetBn(
+            activeCooldowns[0].until,
+          )} পর্যন্ত বন্ধ; এখন স্বয়ংক্রিয়ভাবে ${effectiveChatModel.displayName} দিয়ে চলছে।`
+        : `আজকের মতো সব মডেলের দৈনিক quota শেষ — ${formatQuotaResetBn(
+            activeCooldowns[0].until,
+          )}-এ আবার চেষ্টা করো।`
+      : null;
+  const composerDisabledPlaceholder = !aiSettings.apiKey
+    ? undefined
+    : !effectiveChatModel && activeCooldowns.length > 0
+      ? "সব মডেলের quota শেষ — পরে চেষ্টা করো…"
+      : !effectiveChatModel
+        ? "সেটিংসে মডেল রিফ্রেশ করো…"
+        : undefined;
+
   const today = todayISO();
 
   return (
@@ -464,6 +504,8 @@ export default function App() {
             pendingUserText={pendingUserText}
             engineReady={engineReady}
             focusTick={focusTick}
+            quotaNotice={quotaNotice}
+            disabledPlaceholder={composerDisabledPlaceholder}
             onSend={(text) => void handleSend(text)}
             onOpenTopicsModal={() => setModal("topics")}
             onOpenExamDateModal={() => setModal("examDate")}

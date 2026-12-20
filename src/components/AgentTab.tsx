@@ -14,6 +14,8 @@ interface Props {
   pendingUserText: string | null;
   engineReady: boolean;
   focusTick: number;
+  quotaNotice?: string | null;
+  disabledPlaceholder?: string;
   onSend: (text: string) => void;
   onOpenTopicsModal: () => void;
   onOpenExamDateModal: () => void;
@@ -64,6 +66,8 @@ export function AgentTab({
   pendingUserText,
   engineReady,
   focusTick,
+  quotaNotice,
+  disabledPlaceholder,
   onSend,
   onOpenTopicsModal,
   onOpenExamDateModal,
@@ -204,6 +208,13 @@ export function AgentTab({
               </div>
             )}
 
+            {quotaNotice && (
+              <div className="flex items-start gap-2 rounded-lg border border-status-pending/30 bg-status-pending/10 px-3 py-2.5 text-[12px] leading-relaxed text-ink-secondary">
+                <Icon name="info" size={14} className="mt-0.5 shrink-0 text-ink" />
+                <span>{quotaNotice}</span>
+              </div>
+            )}
+
             {!mockMode && !aiSettings.apiKey && (
               <AiKeyForm
                 settings={aiSettings}
@@ -309,7 +320,7 @@ export function AgentTab({
               disabled={!inputEnabled || thinking}
               placeholder={
                 !inputEnabled
-                  ? "আগে কী যুক্ত করো…"
+                  ? (disabledPlaceholder ?? "আগে কী যুক্ত করো…")
                   : thinking
                     ? "সঙ্গী ভাবছে…"
                     : "যা মনে আসে বলো…"

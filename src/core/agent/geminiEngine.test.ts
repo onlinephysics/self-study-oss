@@ -119,28 +119,62 @@ describe("GeminiAgentEngine", () => {
     expect(raw).toEqual({ reply: "সরাসরি বাংলা উত্তর", intent: "chat" });
   });
 
-  it("falls back to the next model when the first hits its free quota (429)", async () => {
+  it("blacklists a quota-exhausted model via callback and falls back to the next model", async () => {
     let calls = 0;
+    const exhausted: string[] = [];
     globalThis.fetch = vi.fn(async (url: string) => {
       calls += 1;
       if (calls === 1) {
-        expect(url).toContain("gemini-4-hydrogen");
-        return new Response(JSON.stringify({ error: { message: "Resource exhausted" } }), {
+        expect(url).toContain("gemini-helium");
+        return new Response(JSON.stringify({ error: { message: "Resource exhausted: quota exceeded" } }), {
           status: 429,
           headers: { "Content-Type": "application/json" },
         });
       }
-      expect(url).toContain("gemini-3.5-flash-lite");
+      expect(url).toContain("gemini-4-hydrogen");
       return new Response(
         JSON.stringify({
-          candidates: [{ content: { parts: [{ text: '{"reply":"fallback ঠিক আছে","intent":"chat"}' }] } }],
+          candidates: [{ content: { parts: [{ text: '{"reply":"hydrogen দিয়ে উত্তর","intent":"chat"}' }] } }],
         }),
         { status: 200, headers: { "Content-Type": "application/json" } },
       );
     }) as unknown as typeof fetch;
-    const engine = new GeminiAgentEngine("test-key", ["gemini-4-hydrogen", "gemini-3.5-flash-lite"]);
+
+    const engine = new GeminiAgentEngine("test-key", ["gemini-helium", "gemini-4-hydrogen"], {
+      onQuotaExhausted: (id) => exhausted.push(id),
+    });
     const raw = await engine.interpret(baseCtx);
     expect(calls).toBe(2);
-    expect(raw.reply).toBe("fallback ঠিক আছে");
+    expect(exhausted).toEqual(["gemini-helium"]);
+    expect(raw.reply).toBe("hydrogen দিয়ে উত্তর");
+  });
+
+  it("when every model is quota-exhausted, reports all blacklisted with a reset-time message", async () => {
+    const exhausted: string[] = [];
+    globalThis.fetch = vi.fn(async () =>
+      new Response(JSON.stringify({ error: { message: "Resource exhausted" } }), {
+        status: 429,
+        headers: { "Content-Type": "application/json" },
+      }),
+    ) as unknown as typeof fetch;
+    const engine = new GeminiAgentEngine("test-key", ["gemini-helium", "gemini-4-hydrogen"], {
+      onQuotaExhausted: (id) => exhausted.push(id),
+    });
+    await expect(engine.interpret(baseCtx)).rejects.toThrow(/সব মডেলের দৈনিক quota শেষ/);
+    expect(exhausted).toEqual(["gemini-helium", "gemini-4-hydrogen"]);
+  });
+
+  it("does not fall back on auth errors", async () => {
+    let calls = 0;
+    globalThis.fetch = vi.fn(async () => {
+      calls += 1;
+      return new Response(JSON.stringify({ error: { message: "API key not valid" } }), {
+        status: 400,
+        headers: { "Content-Type": "application/json" },
+      });
+    }) as unknown as typeof fetch;
+    const engine = new GeminiAgentEngine("test-key", ["gemini-helium", "gemini-4-hydrogen"]);
+    await expect(engine.interpret(baseCtx)).rejects.toMatchObject({ kind: "auth" });
+    expect(calls).toBe(1);
   });
 });

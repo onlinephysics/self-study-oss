@@ -2,14 +2,18 @@ import { useState, type FormEvent } from "react";
 import type { AiSettings } from "../core/types";
 import { verifyGoogleKey } from "../core/ai/gemini";
 import {
+  buildModelFallbackChain,
   findCuratedModel,
+  getActiveCooldowns,
   hasLiveTalkModel,
   hasTranscribeLiveModel,
   hasTranscribeModel,
   isZeroFreeTierModel,
   modelOptionLabel,
+  normalizeModelId,
   type RankedChatModel,
 } from "../core/ai/modelCatalog";
+import { formatQuotaResetBn } from "../lib/quota";
 import { Icon } from "./Icon";
 
 interface Props {
@@ -66,6 +70,7 @@ export function AiKeyForm({
         deepModelId: result.deep,
         availableChatModels: result.chatModels.map((m) => ({ id: m.id, displayName: m.displayName })),
         availableModelIds: result.allModelIds,
+        modelCooldowns: {},
       };
       onConnected(next);
       setKeyInput("");
@@ -103,6 +108,28 @@ export function AiKeyForm({
   const dailyZeroFree = dailyModel ? isZeroFreeTierModel(dailyModel) : false;
   const deepZeroFree = deepModel ? isZeroFreeTierModel(deepModel) : false;
   const hasList = choices.length > 0;
+  const nowMs = Date.now();
+  const activeCooldowns = getActiveCooldowns(
+    settings.modelCooldowns,
+    settings.availableChatModels ?? [],
+    nowMs,
+  );
+  const cooldownById = new Map(activeCooldowns.map((entry) => [entry.id, entry.until]));
+  const effectiveChain = buildModelFallbackChain({
+    dailyId: dailyModel,
+    deepId: deepModel,
+    availableChatModels: settings.availableChatModels ?? [],
+    cooldowns: settings.modelCooldowns,
+    nowMs,
+  });
+  const effectiveDaily = effectiveChain[0]?.id ?? null;
+  const dailySelectedNorm = normalizeModelId(dailyModel ?? "");
+  const effectiveDeep = effectiveChain.find((entry) => entry.id !== dailySelectedNorm)?.id ?? effectiveChain[0]?.id ?? null;
+  const displayNameFor = (id: string | null): string => {
+    if (!id) return "—";
+    const known = choices.find((c) => c.id === id)?.displayName;
+    return known || findCuratedModel(id)?.displayName || id;
+  };
   const allIds = settings.availableModelIds ?? [];
   const liveReady = allIds.length > 0 && hasLiveTalkModel(allIds);
   const transcribeReady = allIds.length > 0 && hasTranscribeModel(allIds);
@@ -147,12 +174,14 @@ export function AiKeyForm({
               <span className="font-mono text-[11.5px] text-ink">••••••••{settings.apiKey ? settings.apiKey.slice(-4) : ""}</span>
             </div>
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[12.5px] text-ink-secondary">দৈনিক চ্যাটে ব্যবহার হচ্ছে</span>
-              <span className="font-mono text-[11px] break-all text-ink">{dailyModel || "মডেল বেছে নাও"}</span>
+              <span className="text-[12.5px] text-ink-secondary">দৈনিক চ্যাটে এখন ব্যবহার হচ্ছে</span>
+              <span className="font-mono text-[11px] break-all text-ink">
+                {effectiveDaily || "কোনো মডেল এখন খোলা নেই"}
+              </span>
             </div>
             <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[12.5px] text-ink-secondary">গভীর কাজের জন্য</span>
-              <span className="font-mono text-[11px] break-all text-ink">{deepModel || "—"}</span>
+              <span className="text-[12.5px] text-ink-secondary">গভীর কাজের জন্য এখন</span>
+              <span className="font-mono text-[11px] break-all text-ink">{effectiveDeep || "—"}</span>
             </div>
           </div>
 
@@ -176,11 +205,15 @@ export function AiKeyForm({
                   className="mt-1.5 w-full rounded-md border border-hairline bg-canvas px-2.5 py-2 text-[12.5px] text-ink focus:border-strong focus:outline-none"
                 >
                   <option value="">মডেল বেছে নাও</option>
-                  {choices.map((model) => (
-                    <option key={`daily-${model.id}`} value={model.id}>
-                      {modelOptionLabel(model)}
-                    </option>
-                  ))}
+                  {choices.map((model) => {
+                    const until = cooldownById.get(model.id);
+                    return (
+                      <option key={`daily-${model.id}`} value={model.id}>
+                        {modelOptionLabel(model)}
+                        {until ? ` · বন্ধ (${formatQuotaResetBn(until)})` : ""}
+                      </option>
+                    );
+                  })}
                 </select>
                 {dailyCurated && (
                   <p className="mt-1.5 text-[11.5px] leading-relaxed text-ink-muted">
@@ -205,11 +238,15 @@ export function AiKeyForm({
                   className="mt-1.5 w-full rounded-md border border-hairline bg-canvas px-2.5 py-2 text-[12.5px] text-ink focus:border-strong focus:outline-none"
                 >
                   <option value="">দৈনিক মডেলই ব্যবহার হবে</option>
-                  {choices.map((model) => (
-                    <option key={`deep-${model.id}`} value={model.id}>
-                      {modelOptionLabel(model)}
-                    </option>
-                  ))}
+                  {choices.map((model) => {
+                    const until = cooldownById.get(model.id);
+                    return (
+                      <option key={`deep-${model.id}`} value={model.id}>
+                        {modelOptionLabel(model)}
+                        {until ? ` · বন্ধ (${formatQuotaResetBn(until)})` : ""}
+                      </option>
+                    );
+                  })}
                 </select>
                 {deepCurated && !deepZeroFree && (
                   <p className="mt-1.5 text-[11.5px] leading-relaxed text-ink-muted">
@@ -225,9 +262,26 @@ export function AiKeyForm({
             </div>
           )}
 
+          {activeCooldowns.length > 0 && (
+            <div className="space-y-1 rounded-lg border border-status-pending/30 bg-status-pending/10 p-3 text-[12px] leading-relaxed text-ink-secondary">
+              {activeCooldowns.map((entry) => (
+                <p key={entry.id}>
+                  <span className="font-medium text-ink">{entry.displayName}</span> — দৈনিক quota শেষ;{" "}
+                  {formatQuotaResetBn(entry.until)} পর্যন্ত বন্ধ রাখা হয়েছে।
+                </p>
+              ))}
+              <p>
+                {effectiveChain.length > 0
+                  ? `এখন স্বয়ংক্রিয়ভাবে ${displayNameFor(effectiveChain[0].id)} দিয়ে চলছে — পুরোনো মডেলে বারবার চেষ্টা হবে না।`
+                  : "এই মুহূর্তে সব মডেল বন্ধ — উপরের সময়ের পরে আবার চেষ্টা করো।"}
+              </p>
+            </div>
+          )}
+
           <p className="text-[11.5px] leading-relaxed text-ink-muted">
-            500 RPD-এর Lite মডেল দৈনিক কথার জন্য; 20 RPD-এর Flash/Hydrogen ভালো হলেও দিনে শেষ হয়ে যাবে — quota
-            শেষ হলে অ্যাপ স্বয়ংক্রিয়ভাবে অন্য বেছে-রাখা মডেলে চেষ্টা করবে। Gemma-তে RPD বেশি কিন্তু TPM কম (16K)।
+            500 RPD-এর Lite মডেল দৈনিক কথার জন্য; গভীর ডিফল্ট Helium, quota শেষ হলে Hydrogen → 3.8 Flash → 2.5 Flash
+            Lite → Gemma (শেষে)। কোনো মডেলের দৈনিক quota শেষ হলে সেটা পরের reset পর্যন্ত বন্ধ থাকে এবং অ্যাপ নিজে থেকেই
+            পরের মডেলে চলে যায়।
           </p>
 
           {allIds.length > 0 && (

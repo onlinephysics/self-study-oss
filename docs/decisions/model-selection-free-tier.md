@@ -44,23 +44,34 @@ Notes from models.dev (capabilities): `gemini-3.5-flash-lite`, `gemini-4-hydroge
 
 These are **not** selectable as the routine chat model today. Settings shows readiness chips ("লাইভ কথা আছে/নেই", "ট্রান্সক্রাইব আছে/নেই", "লাইভ ট্রান্সক্রাইব আছে/নেই (ভবিষ্যৎ)") derived from the user's own key listing, so voice/live features later need no re-verification surprise.
 
-## 4. Role mapping adopted in the app
+## 4. Role mapping adopted in the app (updated 2026-12-20, owner-locked)
 
-- **Daily (routine chat, default):** `gemini-3.5-flash-lite` → fallback `gemini-3.1-flash-lite` → 20-RPD flashes → Gemma 4 26B/31B → Hydrogen/Helium.
-- **Deep (optional slot):** `gemini-4-hydrogen` → `gemini-helium` → `gemini-3.8-flash` → `gemini-3.6-flash` → `gemini-3-flash` → `gemini-2.5-flash-lite` → Gemma.
-- **Quota-aware fallback:** `GeminiAgentEngine` accepts an ordered chain `[daily, deep]`. On 429 (`rate_limit`) or 404/model errors it silently retries the next model; auth/network errors do not fall back.
+- **Daily (routine chat, default):** `gemini-3.5-flash-lite` → `gemini-3.1-flash-lite` → 20-RPD flashes → Gemma 4 26B/31B.
+- **Deep default (owner choice):** **`gemini-helium`**.
+- **Deep auto-fallback order (exact owner sequence):**
+  1. `gemini-helium` (default deep)
+  2. `gemini-4-hydrogen`
+  3. `gemini-3.8-flash`
+  4. `gemini-2.5-flash-lite` — the working free-tier "2 Flash" fallback (20 RPD; the literal `gemini-2-flash` is 0 RPD in the screenshot so it is not auto-used)
+  5. `gemma-4-26b-a4b-it`
+  6. `gemma-4-31b-it` (Gemma at last)
+- **No repeated fallback loop — persisted cooldown blacklist:** when a model answers 429/quota exhausted, it is written into `AiSettings.modelCooldowns` with `until = next midnight America/Los_Angeles` (AI Studio daily reset; ≈ 2:00 PM Bangladesh time during PST). Until then every call chain skips that model up front, tries the next available model once and proceeds. After the reset instant the cooldown expires automatically and the model re-enters the chain. If all models are blacklisted, the app shows one friendly Bangla message with the reset time instead of looping requests.
+- **Quota-aware engine:** `GeminiAgentEngine` receives a pre-filtered ordered chain; 429 marks the model via `onQuotaExhausted` callback and moves to the next; auth/network errors do not fall back.
 - **Vision/OCR (Phase 6, future):** prefer a vision-capable flash/gemma from the same available list; do not assume Helium vision until verified.
 - **Live talk / transcribe (future voice):** detected from available ids (`gemini-live-1`, `gemini-4-live`, `gemini-3.8-live`, `gemini-3-flash-live`, native-audio dialog; `gemini-transcribe-1`; `gemini-transcribe-live-1` / `gemini-3.5-transcribe-live`).
 
 ## 5. Settings behaviour (implemented 2026-12-20)
 
-- On key connect: list models → rank chat models (curated free first, zero-RPD last) → auto-pick Daily/Deep → cache `{id, displayName}` list + all model ids in `localStorage (self-study-ai-v2)`.
+- On key connect: list models → rank chat models (curated free first, zero-RPD last) → auto-pick Daily `gemini-3.5-flash-lite` + Deep `gemini-helium` → cache `{id, displayName}` list, all model ids, and `modelCooldowns` in `localStorage (self-study-ai-v2)`.
 - Settings shows two selects (Daily, Deep) with RPD badges, Bangla quota notes, zero-free warnings, Refresh button (re-lists without re-pasting the key; keeps current picks if still present and not outdated).
-- Legacy `self-study-ai-v1` saves are migrated: outdated `gemini-flash-latest`/`gemini-pro-latest`-style picks are dropped (key kept) so the user refreshes once instead of failing silently.
-- Owner test: paste key → expect Daily `gemini-3.5-flash-lite`, Deep `gemini-4-hydrogen` (if listed for that key); change Daily to a Gemma model and send a chat message; optionally exhaust/block one model to observe fallback (hard to force safely — unit-tested with mocked 429).
+- Blacklisted models stay visible with `· বন্ধ (reset time)` in the dropdown and an amber note lists which models are cooling down, until when, and which model is actually being used now (e.g., Helium exhausted → "এখন স্বয়ংক্রিয়ভাবে Hydrogen দিয়ে চলছে").
+- Agent chat shows one calm amber strip when any model is cooling down, naming the reset time and current model. The composer is disabled only if every model is cooling down (with reset-time guidance).
+- Legacy `self-study-ai-v1` saves are migrated: outdated `gemini-flash-latest`/`gemini-pro-latest`-style picks are dropped (key kept) so the user refreshes once instead of failing silently; adding/changing the key clears cooldowns.
+- Owner test: paste key → expect Daily `gemini-3.5-flash-lite`, Deep `gemini-helium`; if Helium's quota is exhausted, the first 429 blacklists Helium until reset and the reply comes from Hydrogen; the next message must NOT retry Helium (check Settings/Agent strip + cooldown persisted after reload).
 
 ## 6. Caveats
 
 - AI Studio quotas/models change frequently; re-check this doc when Google updates the free tier. The dynamic list-from-key design means new ids appear automatically and get ranked after curated ones.
 - Display names in the screenshot (e.g. "Gemini 3 Flash") do not always equal API ids; matching is by normalized exact id first, so a model only appears if the user's key actually lists it.
-- RPD counts are per model/project/day as shown in AI Studio; the app does not track usage counters (local-only ethos) — fallback is reactive on 429.
+- RPD counts are per model/project/day as shown in AI Studio; the app does not track per-token usage counters (local-only ethos). It only reacts to actual 429/quota failures, persists the blacklist until the next Pacific midnight reset, and skips blacklisted models on later turns.
+- "2 flash" in the owner's fallback instruction is implemented as `gemini-2.5-flash-lite` because the literal `Gemini 2 Flash` showed 0/0/0 free tier limits in the supplied screenshot; if Google later enables it, it can be added to the order.

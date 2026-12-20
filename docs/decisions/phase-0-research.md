@@ -34,7 +34,8 @@
   - **Groq** — npm `@ai-sdk/groq`; `GROQ_API_KEY`; 13 models.
 - Model metadata available: `attachment`, `reasoning`, `tool_call`, `structured_output`, `temperature`, `modalities.input/output`, `limit.context/output`, `cost`, `open_weights`, `status`.
 - **Caveats:** free-tier availability is not encoded in models.dev; snapshot includes deprecated/odd entries (`gemini-4-argon` deprecated) and image/tts/embedding models. Curated aliases must be filtered/validated.
-- **Phase 1 decision:** avoid hardcoding volatile model IDs. On key connect call `GET https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000` with `x-goog-api-key` header; filter `supportedGenerationMethods` includes `generateContent`, exclude `embedding|tts|image|live|audio|realtime|...`; prefer exact aliases `gemini-flash-latest` / `gemini-pro-latest`, then newest non-preview flash/pro.
+- **Phase 1 decision:** avoid hardcoding volatile model IDs. On key connect call `GET https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000` with `x-goog-api-key` header; filter `supportedGenerationMethods` includes `generateContent`, exclude `embedding|tts|image|live|audio|realtime|transcribe|...`.
+  - **Superseded 2026-12-20:** the original spike preferred `gemini-flash-latest`/`gemini-pro-latest`, but the owner's live AI Studio free-tier screenshot showed those at **0 RPD**. Current policy: Daily `gemini-3.5-flash-lite` (500 RPD), Deep default `gemini-helium`; auto-fallback Helium → Hydrogen → 3.8 Flash → 2.5 Flash Lite → Gemma; quota failures blacklist until Pacific-midnight reset. See `docs/decisions/model-selection-free-tier.md`.
 - Use raw REST `generateContent` for Phase 1 (no Vercel AI SDK dependency yet; lighter bundle); introduce Vercel AI SDK in later agent/tool phases when needed. npm latest snapshot: `ai@7.1.14`, `@ai-sdk/google@4.0.145`, `@openrouter/ai-sdk-provider@3.1.0`, `@ai-sdk/groq@4.0.99`.
 
 **Status: GO.**

@@ -92,7 +92,7 @@ Early Phase 1 development is underway in the open. The first **web prototype** o
 - **Agent mode** — one persistent Bangla-first chat thread (no chat list): create and negotiate your routine, show today's plan, and edit the routine through conversation with rich inline cards.
 - **Routine Creator** — deterministic topic-based routine engine with daily learning + revision runway, protected dates and weekly rest days, balanced / intensive / catch-up modes, no clock cages.
 - **Local-first storage** — browser OPFS + SQLite (`@sqlite.org/sqlite-wasm` `opfs-sahpool`) with a portable `SelfStudyVault/notes/routine-plan.md` snapshot; your Google AI Studio key stays only in your browser.
-- **Routine tab, Library and Settings** — see the full timeline, manage topics, connect your free Google AI Studio key, switch theme, or wipe local data.
+- **Routine tab, Library and Settings** — see the full timeline, manage topics, connect your free Google AI Studio key (free-tier-aware Daily/Deep model picker with automatic quota fallback), switch theme, or wipe local data.
 
 Next phases add the interactive Today loop, full life-disruption recalculation (fever, class tests, missed days), anti-doomscroll recovery flows, textbook ingestion, memory, and native Tauri v2 desktop/Android shells.
 

@@ -1,5 +1,13 @@
 import type { AiSettings } from "../types";
-import { isOutdatedLegacyModel, normalizeModelId } from "../ai/modelCatalog";
+import {
+  buildModelFallbackChain,
+  getActiveCooldowns,
+  isOutdatedLegacyModel,
+  normalizeModelId,
+  type ActiveCooldown,
+  type ModelChainEntry,
+} from "../ai/modelCatalog";
+import { isCooldownActive } from "../../lib/quota";
 
 const AI_STORAGE_KEY = "self-study-ai-v2";
 const LEGACY_AI_STORAGE_KEY = "self-study-ai-v1";
@@ -11,6 +19,7 @@ export const DEFAULT_AI_SETTINGS: AiSettings = {
   deepModelId: null,
   availableChatModels: [],
   availableModelIds: [],
+  modelCooldowns: {},
 };
 
 function sanitizeModelId(value: unknown): string | null {
@@ -23,11 +32,25 @@ function sanitizeModelId(value: unknown): string | null {
   return normalizeModelId(trimmed);
 }
 
+function sanitizeCooldowns(value: unknown, nowMs: number): Record<string, string> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const result: Record<string, string> = {};
+  for (const [rawId, rawUntil] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof rawUntil !== "string") continue;
+    const id = normalizeModelId(rawId);
+    if (!id) continue;
+    const parsed = Date.parse(rawUntil);
+    if (!Number.isFinite(parsed) || !isCooldownActive(rawUntil, nowMs)) continue;
+    result[id] = new Date(parsed).toISOString();
+  }
+  return result;
+}
+
 export function loadAiSettings(): AiSettings {
   try {
     const rawV2 = localStorage.getItem(AI_STORAGE_KEY);
     const raw = rawV2 ?? localStorage.getItem(LEGACY_AI_STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_AI_SETTINGS };
+    if (!raw) return { ...DEFAULT_AI_SETTINGS, modelCooldowns: {} };
 
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     const apiKey =
@@ -70,9 +93,10 @@ export function loadAiSettings(): AiSettings {
       deepModelId,
       availableChatModels,
       availableModelIds,
+      modelCooldowns: sanitizeCooldowns(parsed.modelCooldowns, Date.now()),
     };
   } catch {
-    return { ...DEFAULT_AI_SETTINGS };
+    return { ...DEFAULT_AI_SETTINGS, modelCooldowns: {} };
   }
 }
 
@@ -86,6 +110,7 @@ export function saveAiSettings(settings: AiSettings): void {
         deepModelId: settings.deepModelId,
         availableChatModels: settings.availableChatModels ?? [],
         availableModelIds: settings.availableModelIds ?? [],
+        modelCooldowns: settings.modelCooldowns ?? {},
       }),
     );
     localStorage.removeItem(LEGACY_AI_STORAGE_KEY);
@@ -124,22 +149,36 @@ export function applyTheme(theme: Theme): void {
   }
 }
 
-/** Primary chat model for routine conversation. */
-export function getResolvedModel(settings: AiSettings): string | null {
-  if (!settings.apiKey) return null;
-  return settings.modelId || settings.deepModelId || null;
+/** Ordered, cooldown-filtered call chain (daily first, then deep fallback chain). */
+export function getModelFallbackChain(settings: AiSettings, nowMs?: number): ModelChainEntry[] {
+  return buildModelFallbackChain({
+    dailyId: settings.modelId,
+    deepId: settings.deepModelId,
+    availableChatModels: settings.availableChatModels ?? [],
+    cooldowns: settings.modelCooldowns,
+    nowMs,
+  });
 }
 
-export function getDeepModel(settings: AiSettings): string | null {
+/** First model that will actually be called right now (after blacklist filtering). */
+export function getResolvedModel(settings: AiSettings, nowMs?: number): string | null {
   if (!settings.apiKey) return null;
-  return settings.deepModelId || settings.modelId || null;
+  return getModelFallbackChain(settings, nowMs)[0]?.id ?? null;
 }
 
-/** Ordered fallback chain: selected daily model, then deep model (deduped). */
-export function getModelFallbackChain(settings: AiSettings): string[] {
-  const chain: string[] = [];
-  for (const candidate of [settings.modelId, settings.deepModelId]) {
-    if (candidate && !chain.includes(candidate)) chain.push(candidate);
-  }
-  return chain;
+/** Effective deep-chain model (selected deep, or next non-blacklisted fallback, e.g. Hydrogen). */
+export function getEffectiveDeepModel(settings: AiSettings, nowMs?: number): string | null {
+  if (!settings.apiKey) return null;
+  const chain = getModelFallbackChain(settings, nowMs);
+  const daily = normalizeModelId(settings.modelId ?? "");
+  return chain.find((entry) => entry.id !== daily)?.id ?? chain[0]?.id ?? null;
+}
+
+export function getDeepModel(settings: AiSettings, nowMs?: number): string | null {
+  if (!settings.apiKey) return null;
+  return getEffectiveDeepModel(settings, nowMs) ?? getResolvedModel(settings, nowMs);
+}
+
+export function getActiveModelCooldowns(settings: AiSettings, nowMs?: number): ActiveCooldown[] {
+  return getActiveCooldowns(settings.modelCooldowns, settings.availableChatModels, nowMs);
 }

@@ -106,6 +106,8 @@ export interface AiSettings {
   availableChatModels: Array<{ id: string; displayName: string }>;
   /** All model ids returned for this key (for future live/transcribe detection). */
   availableModelIds: string[];
+  /** Per-model daily-quota blacklist: model id → ISO reset instant (Pacific midnight). */
+  modelCooldowns: Record<string, string>;
   /** Legacy Phase 1 fields — read only for migration, never written. */
   alias?: "flash" | "pro";
   resolvedFlash?: string | null;

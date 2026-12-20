@@ -27,7 +27,7 @@ describe("resolveModelAliases (free-tier aware)", () => {
     expect(resolved.pro).toBe("gemini-3.6-flash");
   });
 
-  it("picks 3.5 Flash Lite as daily and Hydrogen as deep when both are listed", () => {
+  it("picks 3.5 Flash Lite as daily and Helium as deep when both are listed", () => {
     const resolved = resolveModelAliases([
       model("gemini-helium"),
       model("gemini-4-hydrogen"),
@@ -36,7 +36,7 @@ describe("resolveModelAliases (free-tier aware)", () => {
       model("gemma-4-26b-a4b-it"),
     ]);
     expect(resolved.daily).toBe("gemini-3.5-flash-lite");
-    expect(resolved.deep).toBe("gemini-4-hydrogen");
+    expect(resolved.deep).toBe("gemini-helium");
   });
 
   it("falls back to newest 20-RPD flash and ignores image/tts/embedding", () => {
@@ -57,7 +57,7 @@ describe("resolveModelAliases (free-tier aware)", () => {
   it("includes Gemma chat models (previously excluded)", () => {
     const resolved = resolveModelAliases([model("gemma-4-31b-it"), model("gemma-4-26b-a4b-it")]);
     expect(resolved.daily).toBe("gemma-4-26b-a4b-it");
-    expect(resolved.deep).toBe("gemma-4-31b-it");
+    expect(resolved.deep).toBe("gemma-4-26b-a4b-it");
   });
 });
 
