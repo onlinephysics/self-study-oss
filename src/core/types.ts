@@ -98,7 +98,16 @@ export interface AppSnapshot {
 
 export interface AiSettings {
   apiKey: string | null;
-  alias: "flash" | "pro";
-  resolvedFlash: string | null;
-  resolvedPro: string | null;
+  /** Selected daily chat/routine model id. */
+  modelId: string | null;
+  /** Selected deep-reasoning model id (scarce free quota). */
+  deepModelId: string | null;
+  /** Chat-capable models returned for this key, curated/free-first ordering. */
+  availableChatModels: Array<{ id: string; displayName: string }>;
+  /** All model ids returned for this key (for future live/transcribe detection). */
+  availableModelIds: string[];
+  /** Legacy Phase 1 fields — read only for migration, never written. */
+  alias?: "flash" | "pro";
+  resolvedFlash?: string | null;
+  resolvedPro?: string | null;
 }

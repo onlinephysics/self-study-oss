@@ -1,3 +1,12 @@
+import {
+  isChatCapableModel,
+  normalizeModelId,
+  pickDailyModel,
+  pickDeepModel,
+  rankChatModels,
+  type RankedChatModel,
+} from "./modelCatalog";
+
 export interface GoogleModelInfo {
   id: string;
   displayName: string;
@@ -5,8 +14,10 @@ export interface GoogleModelInfo {
 }
 
 export interface ResolvedModels {
-  flash: string;
-  pro: string;
+  /** Daily chat model (high free quota). */
+  daily: string;
+  /** Deep reasoning model (scarce free quota). */
+  deep: string;
 }
 
 export class AiError extends Error {
@@ -89,65 +100,48 @@ export async function listGoogleModels(apiKey: string, signal?: AbortSignal): Pr
     .filter((model) => model.id.length > 0);
 }
 
-function isChatModel(model: GoogleModelInfo): boolean {
-  if (!model.methods.includes("generateContent")) return false;
-  const id = model.id.toLowerCase();
-  if (!id.includes("gemini")) return false;
-  if (/(embedding|tts|image|live|audio|realtime|nanobanana|imagen|veo)/.test(id)) return false;
-  return true;
+export function isChatModel(model: GoogleModelInfo): boolean {
+  return isChatCapableModel(model);
 }
 
-function versionScore(id: string): number {
-  const m = /gemini-(\d+(?:\.\d+)?)/.exec(id);
-  return m ? Number(m[1]) : 0;
-}
-
-function pickByPreference(models: GoogleModelInfo[], exact: string[], pattern: RegExp, fallback: RegExp): string {
-  const chat = models.filter(isChatModel);
-  for (const id of exact) {
-    if (chat.some((m) => m.id === id)) return id;
+/** @deprecated Use pickDailyModel/pickDeepModel from modelCatalog. Kept for internal compat tests. */
+export function resolveModelAliases(models: GoogleModelInfo[]): ResolvedModels & { flash: string; pro: string } {
+  const daily = pickDailyModel(models);
+  const deep = pickDeepModel(models);
+  if (!daily || !deep) {
+    throw new AiError("এই কী-তে কোনো Gemini/Gemma চ্যাট মডেল পাওয়া গেল না।", "model");
   }
-  const candidates = chat
-    .filter((m) => pattern.test(m.id) && !/-preview|-exp|-experimental/i.test(m.id))
-    .sort((a, b) => versionScore(b.id) - versionScore(a.id) || b.id.localeCompare(a.id));
-  if (candidates.length > 0) return candidates[0].id;
-
-  const relaxed = chat
-    .filter((m) => pattern.test(m.id))
-    .sort((a, b) => versionScore(b.id) - versionScore(a.id));
-  if (relaxed.length > 0) return relaxed[0].id;
-
-  const anyFallback = chat
-    .filter((m) => fallback.test(m.id))
-    .sort((a, b) => versionScore(b.id) - versionScore(a.id));
-  if (anyFallback.length > 0) return anyFallback[0].id;
-
-  if (chat.length > 0) return chat[0].id;
-  throw new AiError("এই কী-তে কোনো Gemini চ্যাট মডেল পাওয়া গেল না।", "model");
+  return { daily, deep, flash: daily, pro: deep };
 }
 
-export function resolveModelAliases(models: GoogleModelInfo[]): ResolvedModels {
-  return {
-    flash: pickByPreference(
-      models,
-      ["gemini-flash-latest", "gemini-flash-lite-latest"],
-      /flash(?!-image)/i,
-      /gemini/i,
-    ),
-    pro: pickByPreference(models, ["gemini-pro-latest"], /pro/i, /gemini/i),
-  };
+export function buildAvailableChatModels(models: GoogleModelInfo[]): RankedChatModel[] {
+  return rankChatModels(models);
 }
 
 export interface VerifyKeyResult {
+  daily: string;
+  deep: string;
+  /** Backward-compatible aliases: flash = daily, pro = deep. */
   flash: string;
   pro: string;
+  chatModels: RankedChatModel[];
+  allModelIds: string[];
   modelCount: number;
 }
 
 export async function verifyGoogleKey(apiKey: string, signal?: AbortSignal): Promise<VerifyKeyResult> {
   const models = await listGoogleModels(apiKey, signal);
   const resolved = resolveModelAliases(models);
-  return { ...resolved, modelCount: models.filter(isChatModel).length };
+  const chatModels = buildAvailableChatModels(models);
+  return {
+    daily: resolved.daily,
+    deep: resolved.deep,
+    flash: resolved.flash,
+    pro: resolved.pro,
+    chatModels,
+    allModelIds: models.map((m) => normalizeModelId(m.id)),
+    modelCount: chatModels.length,
+  };
 }
 
 export interface GenerateJsonOptions {

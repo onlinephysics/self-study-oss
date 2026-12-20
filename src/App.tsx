@@ -17,6 +17,8 @@ import {
 } from "./core/agent/agentCore";
 import type { AgentEngine } from "./core/agent/engine";
 import { GeminiAgentEngine } from "./core/agent/geminiEngine";
+import { buildAvailableChatModels, listGoogleModels } from "./core/ai/gemini";
+import { isOutdatedLegacyModel, normalizeModelId, pickDailyModel, pickDeepModel } from "./core/ai/modelCatalog";
 import { MockAgentEngine } from "./core/agent/mockEngine";
 import { parseTopicLines } from "./core/parsing/topicParser";
 import { SAMPLE_HSC_TOPICS_TEXT } from "./core/samples/sampleTopics";
@@ -25,6 +27,7 @@ import {
   applyTheme,
   clearAiSettings,
   DEFAULT_AI_SETTINGS,
+  getModelFallbackChain,
   getResolvedModel,
   loadAiSettings,
   loadTheme,
@@ -103,9 +106,9 @@ export default function App() {
   function getEngine(): AgentEngine | null {
     if (mockMode) return new MockAgentEngine();
     if (!aiSettings.apiKey) return null;
-    const model = getResolvedModel(aiSettings);
-    if (!model) return null;
-    return new GeminiAgentEngine(aiSettings.apiKey, model);
+    const chain = getModelFallbackChain(aiSettings);
+    if (chain.length === 0) return null;
+    return new GeminiAgentEngine(aiSettings.apiKey, chain);
   }
 
   const commitSnapshot = useCallback(
@@ -241,8 +244,38 @@ export default function App() {
     saveAiSettings(next);
   }
 
-  function handleAliasChange(alias: "flash" | "pro") {
-    const next: AiSettings = { ...aiSettings, alias };
+  function handleModelChange(modelId: string) {
+    const next: AiSettings = { ...aiSettings, modelId: modelId ? normalizeModelId(modelId) : null };
+    setAiSettings(next);
+    saveAiSettings(next);
+  }
+
+  function handleDeepModelChange(modelId: string) {
+    const next: AiSettings = { ...aiSettings, deepModelId: modelId ? normalizeModelId(modelId) : null };
+    setAiSettings(next);
+    saveAiSettings(next);
+  }
+
+  async function handleRefreshModels() {
+    if (!aiSettings.apiKey) {
+      throw new Error("আগে Google AI Studio কী যুক্ত করো, তারপর মডেল রিফ্রেশ হবে।");
+    }
+    const models = await listGoogleModels(aiSettings.apiKey);
+    const chatModels = buildAvailableChatModels(models);
+    const chatIds = new Set(chatModels.map((m) => m.id));
+    const currentDaily = aiSettings.modelId && chatIds.has(aiSettings.modelId) && !isOutdatedLegacyModel(aiSettings.modelId)
+      ? aiSettings.modelId
+      : null;
+    const currentDeep = aiSettings.deepModelId && chatIds.has(aiSettings.deepModelId) && !isOutdatedLegacyModel(aiSettings.deepModelId)
+      ? aiSettings.deepModelId
+      : null;
+    const next: AiSettings = {
+      ...aiSettings,
+      modelId: currentDaily ?? pickDailyModel(models),
+      deepModelId: currentDeep ?? pickDeepModel(models),
+      availableChatModels: chatModels.map((m) => ({ id: m.id, displayName: m.displayName })),
+      availableModelIds: models.map((m) => normalizeModelId(m.id)),
+    };
     setAiSettings(next);
     saveAiSettings(next);
   }
@@ -479,7 +512,9 @@ export default function App() {
             storageKind={storage?.kind ?? "web-sqlite-opfs"}
             theme={theme}
             onKeyConnected={handleKeyConnected}
-            onAliasChange={handleAliasChange}
+            onModelChange={handleModelChange}
+            onDeepModelChange={handleDeepModelChange}
+            onRefreshModels={handleRefreshModels}
             onThemeChange={handleThemeChange}
             onClearAllData={handleClearAllData}
           />

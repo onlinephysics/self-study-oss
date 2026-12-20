@@ -12,7 +12,9 @@ interface Props {
   storageKind: string;
   theme: Theme;
   onKeyConnected: (settings: AiSettings) => void;
-  onAliasChange: (alias: "flash" | "pro") => void;
+  onModelChange: (modelId: string) => void;
+  onDeepModelChange: (modelId: string) => void;
+  onRefreshModels: () => Promise<void>;
   onThemeChange: (theme: Theme) => void;
   onClearAllData: () => Promise<void>;
 }
@@ -24,7 +26,9 @@ export function SettingsTab({
   storageKind,
   theme,
   onKeyConnected,
-  onAliasChange,
+  onModelChange,
+  onDeepModelChange,
+  onRefreshModels,
   onThemeChange,
   onClearAllData,
 }: Props) {
@@ -55,7 +59,9 @@ export function SettingsTab({
         settings={aiSettings}
         variant="settings"
         onConnected={onKeyConnected}
-        onAliasChange={onAliasChange}
+        onModelChange={onModelChange}
+        onDeepModelChange={onDeepModelChange}
+        onRefreshModels={onRefreshModels}
       />
 
       <section className="rounded-xl border border-hairline bg-surface p-4 sm:p-5" aria-label="থিম">

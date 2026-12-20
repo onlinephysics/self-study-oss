@@ -18,9 +18,9 @@ const baseCtx = {
   userText: "আমার পরীক্ষা ১৮ ফেব্রুয়ারি ২০২৭, রুটিন বানাও",
 };
 
-function mockGeminiResponse(payload: unknown) {
+function mockGeminiResponse(payload: unknown, expectedModel = "gemini-3.5-flash-lite") {
   return vi.fn(async (url: string, init?: RequestInit) => {
-    expect(url).toContain("generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent");
+    expect(url).toContain(`generativelanguage.googleapis.com/v1beta/models/${expectedModel}:generateContent`);
     expect((init?.headers as Record<string, string>)["x-goog-api-key"]).toBe("test-key");
     const body = JSON.parse(String(init?.body));
     expect(body.generationConfig.responseMimeType).toBe("application/json");
@@ -42,7 +42,7 @@ describe("GeminiAgentEngine", () => {
       profile_patch: { examDate: "2027-02-18" },
       routine_mode: "balanced",
     }) as unknown as typeof fetch;
-    const engine = new GeminiAgentEngine("test-key", "gemini-flash-latest");
+    const engine = new GeminiAgentEngine("test-key", "gemini-3.5-flash-lite");
     const raw = await engine.interpret(baseCtx);
     expect(raw).toMatchObject({
       reply: "বুঝেছি, রুটিন সাজিয়ে দিচ্ছি।",
@@ -67,7 +67,7 @@ describe("GeminiAgentEngine", () => {
         { status: 200, headers: { "Content-Type": "application/json" } },
       ),
     ) as unknown as typeof fetch;
-    const engine = new GeminiAgentEngine("test-key", "gemini-flash-latest");
+    const engine = new GeminiAgentEngine("test-key", "gemini-3.5-flash-lite");
     const raw = await engine.interpret(baseCtx);
     expect(raw.reply).toBe("ঠিক আছে");
     expect(raw.intent).toBe("chat");
@@ -75,7 +75,7 @@ describe("GeminiAgentEngine", () => {
 
   it("parses explain JSON reply", async () => {
     globalThis.fetch = mockGeminiResponse({ reply: "তোমার রুটিন তৈরি — কোনো চাপ নেই।" }) as unknown as typeof fetch;
-    const engine = new GeminiAgentEngine("test-key", "gemini-flash-latest");
+    const engine = new GeminiAgentEngine("test-key", "gemini-3.5-flash-lite");
     const reply = await engine.explain({
       plan: {
         id: "p1",
@@ -114,8 +114,33 @@ describe("GeminiAgentEngine", () => {
         { status: 200, headers: { "Content-Type": "application/json" } },
       ),
     ) as unknown as typeof fetch;
-    const engine = new GeminiAgentEngine("test-key", "gemini-flash-latest");
+    const engine = new GeminiAgentEngine("test-key", "gemini-3.5-flash-lite");
     const raw = await engine.interpret(baseCtx);
     expect(raw).toEqual({ reply: "সরাসরি বাংলা উত্তর", intent: "chat" });
+  });
+
+  it("falls back to the next model when the first hits its free quota (429)", async () => {
+    let calls = 0;
+    globalThis.fetch = vi.fn(async (url: string) => {
+      calls += 1;
+      if (calls === 1) {
+        expect(url).toContain("gemini-4-hydrogen");
+        return new Response(JSON.stringify({ error: { message: "Resource exhausted" } }), {
+          status: 429,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      expect(url).toContain("gemini-3.5-flash-lite");
+      return new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: '{"reply":"fallback ঠিক আছে","intent":"chat"}' }] } }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }) as unknown as typeof fetch;
+    const engine = new GeminiAgentEngine("test-key", ["gemini-4-hydrogen", "gemini-3.5-flash-lite"]);
+    const raw = await engine.interpret(baseCtx);
+    expect(calls).toBe(2);
+    expect(raw.reply).toBe("fallback ঠিক আছে");
   });
 });
